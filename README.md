@@ -405,14 +405,14 @@ public class CustomerRepository
 ## Requirements
 
 - .NET SDK 10.0
-- The [Utils](https://www.nuget.org/packages/Utils) package (v3.3.0) for the domain and validation modules
+- The [Utils](https://www.nuget.org/packages/Utils) package (v7.0.1) for the domain and validation modules
 
 ## Building and testing
 
 ```bash
 dotnet restore DDD.slnx
 dotnet build DDD.slnx
-dotnet test DDD.slnx
+dotnet run --project tests/DDD.Tests
 ```
 
 Unit tests live in `tests/DDD.Tests`, with one directory per module.
