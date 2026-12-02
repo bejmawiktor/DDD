@@ -410,9 +410,9 @@ public class CustomerRepository
 ## Building and testing
 
 ```bash
-dotnet restore DDD.sln
-dotnet build DDD.sln
-dotnet test DDD.sln
+dotnet restore DDD.slnx
+dotnet build DDD.slnx
+dotnet test DDD.slnx
 ```
 
 Unit tests live in `tests/DDD.Tests`, with one directory per module.

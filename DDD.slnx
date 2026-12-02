@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/.github/" />
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/build-test-reusable.yml" />
+    <File Path=".github/workflows/build-test.yml" />
+    <File Path=".github/workflows/deploy-nuget.yml" />
+    <File Path=".github/workflows/versioning-build-test.yml" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/DDD.Application/DDD.Application.csproj" />
+    <Project Path="src/DDD.Domain.Events.AspNetCore/DDD.Domain.Events.AspNetCore.csproj" />
+    <Project Path="src/DDD.Domain.Events.MediatR/DDD.Domain.Events.MediatR.csproj" />
+    <Project Path="src/DDD.Domain.Model.Validation.AspNetCore/DDD.Domain.Model.Validation.AspNetCore.csproj" />
+    <Project Path="src/DDD.Domain.Model.Validation/DDD.Domain.Model.Validation.csproj" />
+    <Project Path="src/DDD.Domain/DDD.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DDD.Tests/DDD.Tests.csproj" />
+  </Folder>
+</Solution>
