@@ -2,7 +2,7 @@
 
 [![Build and test](https://github.com/bejmawiktor/DDD/actions/workflows/build-test.yml/badge.svg)](https://github.com/bejmawiktor/DDD/actions/workflows/build-test.yml)
 
-A set of .NET (net10.0) libraries providing tactical Domain-Driven Design patterns: entities, aggregates, value objects, domain events, plus an optional validation layer and ASP.NET Core / MediatR integrations.
+A set of .NET (net10.0) libraries providing tactical Domain-Driven Design patterns: entities, aggregates, value objects, domain events, plus optional validation and operation-rules layers and ASP.NET Core / MediatR integrations.
 
 Example usage: https://github.com/bejmawiktor/Identity
 
@@ -12,6 +12,7 @@ Example usage: https://github.com/bejmawiktor/Identity
 |---|---|
 | `DDD.Domain` | Core library: `Entity`, `AggregateRoot`, `ValueObject`, `Identifier`, `Enumeration`, the domain events mechanism (`EventManager`, `IEvent`), and repository interfaces (`IRepository`, `IAsyncRepository`). |
 | `DDD.Domain.Model.Validation` | Extends `DDD.Domain` with validation support for entities and aggregates built on `Utils.Validation` (`DomainObjectValidator`, plus `AggregateRoot`/`Entity`/`ValueObject`/`Identifier` variants with an attached validator). |
+| `DDD.Domain.Model.Rules` | Operation rules for entities and aggregates built on `Utils.Rules` (`DomainRulesEnforcer`, plus `AggregateRoot`/`Entity` variants with an attached rules enforcer, with or without a validator). |
 | `DDD.Domain.Model.Validation.AspNetCore` | Integrates domain validation results with ASP.NET Core (converts validation errors/`Result` into MVC responses, carrying error metadata over as problem details extension members). |
 | `DDD.Domain.Events.MediatR` | MediatR-based domain event dispatcher — publishes domain events as MediatR notifications. |
 | `DDD.Domain.Events.AspNetCore` | `WebApplication` extension for configuring the `CompositeEventDispatcher` on ASP.NET Core startup. |
@@ -33,6 +34,10 @@ Each project is published as an independent NuGet package.
 ### Validation (`DDD.Domain.Model.Validation`)
 
 `AggregateRoot`/`Entity`/`ValueObject`/`Identifier` variants that take an extra `TValidator` generic parameter deriving from `DomainObjectValidator<TValidator, TTarget>`, letting you define validation rules for a domain object using `Utils.Validation`.
+
+### Rules (`DDD.Domain.Model.Rules`)
+
+A validator decides whether a *state* is valid; a rules enforcer decides whether an *operation* is allowed in the object's current state. `AggregateRoot`/`Entity` variants take a `TRulesEnforcer` generic parameter deriving from `DomainRulesEnforcer<TRulesEnforcer, TTarget>` — either next to `TValidator` (`AggregateRoot<TId, TSelf, TValidator, TRulesEnforcer>`) or on its own (`AggregateRoot<TId, TSelf, TRulesEnforcer>`). Inside the object the enforcer is the protected `RulesEnforcer`; outside it, construct the enforcer for the object and call `Check`.
 
 ### Domain events + MediatR/ASP.NET Core
 
@@ -253,7 +258,7 @@ public class Customer : AggregateRoot<CustomerId, Customer, CustomerValidator>
         get => this.name;
         set
         {
-            this.Validator.Validate(nameof(this.Name), source => source.Name = value).ThrowIfFailed();
+            this.Validator.Ensure(nameof(this.Name), source => source.Name = value);
             this.name = value;
         }
     }
@@ -264,6 +269,82 @@ public class Customer : AggregateRoot<CustomerId, Customer, CustomerValidator>
     }
 }
 ```
+
+`Ensure` (from `Utils.Validation`) validates and throws on failure — the same as `Validate(...).ThrowIfFailed()`.
+
+### Operation rules (`DDD.Domain.Model.Rules`)
+
+Describe each operation with a context record, implement one `Check` per context in an enforcer, and call `Ensure` from the domain object before it changes anything:
+
+```csharp
+using DDD.Domain.Model.Rules;
+using Utils.Functional;
+using Utils.Rules;
+using Utils.Validation;
+
+public static class OrderRules
+{
+    public record Modification;
+
+    public record Cancellation(Guid CancelledBy);
+}
+
+public class OrderRulesEnforcer
+    : DomainRulesEnforcer<OrderRulesEnforcer, Order>,
+        IRuleEnforcer<OrderRules.Modification>,
+        IRuleEnforcer<OrderRules.Cancellation>
+{
+    public static ValidationError CancelledOrderError { get; } =
+        new(nameof(Order.IsCancelled), "Order is already cancelled.");
+
+    public static ValidationError ForeignCancellationError { get; } =
+        new(nameof(OrderRules.Cancellation.CancelledBy), "Only the customer can cancel the order.");
+
+    public OrderRulesEnforcer() { }
+
+    public OrderRulesEnforcer(Order order) : base(order) { }
+
+    public RuleResult<IError> Check(OrderRules.Modification context) =>
+        this.Target.IsCancelled
+            ? RuleResult<IError>.Failed(CancelledOrderError)
+            : RuleResult<IError>.Successful();
+
+    public RuleResult<IError> Check(OrderRules.Cancellation context) =>
+        RuleResult<IError>.Combine(
+            this.Check(new OrderRules.Modification()),
+            this.Target.CustomerId == context.CancelledBy
+                ? RuleResult<IError>.Successful()
+                : RuleResult<IError>.Failed(ForeignCancellationError));
+}
+
+public class Order : AggregateRoot<OrderId, Order, OrderRulesEnforcer>
+{
+    public Guid CustomerId { get; }
+    public bool IsCancelled { get; private set; }
+
+    public Order(OrderId id, Guid customerId) : base(id)
+    {
+        this.CustomerId = customerId;
+    }
+
+    public void Cancel(Guid cancelledBy)
+    {
+        this.RulesEnforcer.Ensure(new OrderRules.Cancellation(cancelledBy));
+
+        this.IsCancelled = true;
+    }
+}
+```
+
+An application service asks before acting, so a refusal comes back as a result rather than an exception:
+
+```csharp
+RuleResult<IError> result = new OrderRulesEnforcer(order).Check(new OrderRules.Cancellation(userId));
+```
+
+Use `AggregateRoot<TId, TSelf, TValidator, TRulesEnforcer>` (and the matching `Entity`) when the object also has invariants of its own — it exposes `Validator` and `RulesEnforcer` side by side. Rule errors are ordinary `ValidationError`s, so `DDD.Domain.Model.Validation.AspNetCore` turns them into the same `400` problem details as validation errors.
+
+The rule-only `AggregateRoot<TId, TSelf, TRulesEnforcer>` and `Entity<TId, TSelf, TRulesEnforcer>` have the same number of type parameters as the validator variants in `DDD.Domain.Model`, so a file importing both namespaces must qualify the base class (`DDD.Domain.Model.Rules.AggregateRoot<...>`).
 
 ### ASP.NET Core: converting validation results to responses (`DDD.Domain.Model.Validation.AspNetCore`)
 
@@ -405,15 +486,17 @@ public class CustomerRepository
 ## Requirements
 
 - .NET SDK 10.0
-- The [Utils](https://www.nuget.org/packages/Utils) package (v3.3.0) for the domain and validation modules
+- The [Utils](https://github.com/bejmawiktor/Utils) package (v7.1.1 or later) for the domain, validation and rules modules
 
 ## Building and testing
 
 ```bash
-dotnet restore DDD.sln
-dotnet build DDD.sln
-dotnet test DDD.sln
+dotnet restore DDD.slnx
+dotnet build DDD.slnx
+dotnet run --project tests/DDD.Tests
 ```
+
+The tests use TUnit, which ships its own runner, so the suite runs as a program rather than through `dotnet test`.
 
 Unit tests live in `tests/DDD.Tests`, with one directory per module.
 
@@ -425,6 +508,7 @@ Packages are available on NuGet:
 dotnet add package DDD.Domain
 dotnet add package DDD.Domain.Model.Validation
 dotnet add package DDD.Domain.Model.Validation.AspNetCore
+dotnet add package DDD.Domain.Model.Rules
 dotnet add package DDD.Domain.Events.MediatR
 dotnet add package DDD.Domain.Events.AspNetCore
 dotnet add package DDD.Application
