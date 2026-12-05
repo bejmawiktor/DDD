@@ -3,6 +3,7 @@ using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Utils.Functional;
+using Utils.Rules;
 using Utils.Validation;
 
 namespace DDD.Domain.Validation.AspNetCore;
@@ -16,8 +17,10 @@ public static class ErrorExtensions
     /// <summary>
     /// Converts a domain error into an RFC 7807 <see cref="ProblemDetails"/>
     /// payload. Aggregate errors are flattened, including nested aggregates, and
-    /// expanded into field-keyed validation problems; a lone <c>NotFoundError</c>
-    /// yields a 404 response, other errors map to 400 Bad Request.
+    /// expanded into problems keyed by the field each <see cref="IFieldError"/> names; a
+    /// lone <c>NotFoundError</c> yields a 404 response, errors that are all
+    /// <see cref="RuleError"/>s yield 409 Conflict, because the request was valid but the
+    /// current state refused the operation, and any other errors map to 400 Bad Request.
     /// Every error involved, whether given directly or aggregated, contributes its
     /// <see cref="Error.Metadata"/> as extension members; keys claimed by more than
     /// one aggregated error end up holding an array of the values.
@@ -42,7 +45,8 @@ public static class ErrorExtensions
         {
             Instance = httpContext?.Request.Path,
             Detail = error.Message,
-            Status = (int)HttpStatusCode.BadRequest,
+            Status =
+                error is RuleError ? (int)HttpStatusCode.Conflict : (int)HttpStatusCode.BadRequest,
         };
 
         ErrorExtensions.AddMetadata(problemDetails, [error]);
@@ -71,9 +75,12 @@ public static class ErrorExtensions
             );
         }
 
-        return ErrorExtensions.CreateBadRequestProblemDetails(
+        return ErrorExtensions.CreateFieldProblemDetails(
             errors.Message,
             flattenedErrors,
+            flattenedErrors.All(error => error is RuleError)
+                ? HttpStatusCode.Conflict
+                : HttpStatusCode.BadRequest,
             httpContext
         );
     }
@@ -95,8 +102,8 @@ public static class ErrorExtensions
     ) =>
         errors
             .Select(error =>
-                error is ValidationError validationError
-                    ? (new { FieldName = validationError.FieldName ?? "", validationError.Message })
+                error is IFieldError fieldError
+                    ? (new { FieldName = fieldError.FieldName ?? "", fieldError.Message })
                     : (new { FieldName = "", error.Message })
             )
             .GroupBy(
@@ -146,9 +153,10 @@ public static class ErrorExtensions
         }
     }
 
-    private static ValidationProblemDetails CreateBadRequestProblemDetails(
+    private static ValidationProblemDetails CreateFieldProblemDetails(
         string message,
         IEnumerable<IError> errors,
+        HttpStatusCode status,
         HttpContext? httpContext
     )
     {
@@ -157,7 +165,7 @@ public static class ErrorExtensions
         )
         {
             Detail = message,
-            Status = (int)HttpStatusCode.BadRequest,
+            Status = (int)status,
             Instance = httpContext?.Request.Path,
         };
 

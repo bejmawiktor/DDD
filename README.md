@@ -294,10 +294,10 @@ public class OrderRulesEnforcer
         IRuleEnforcer<OrderRules.Modification>,
         IRuleEnforcer<OrderRules.Cancellation>
 {
-    public static ValidationError CancelledOrderError { get; } =
+    public static RuleError CancelledOrderError { get; } =
         new(nameof(Order.IsCancelled), "Order is already cancelled.");
 
-    public static ValidationError ForeignCancellationError { get; } =
+    public static RuleError ForeignCancellationError { get; } =
         new(nameof(OrderRules.Cancellation.CancelledBy), "Only the customer can cancel the order.");
 
     public OrderRulesEnforcer() { }
@@ -342,7 +342,7 @@ An application service asks before acting, so a refusal comes back as a result r
 RuleResult<IError> result = new OrderRulesEnforcer(order).Check(new OrderRules.Cancellation(userId));
 ```
 
-Use `AggregateRoot<TId, TSelf, TValidator, TRulesEnforcer>` (and the matching `Entity`) when the object also has invariants of its own — it exposes `Validator` and `RulesEnforcer` side by side. Rule errors are ordinary `ValidationError`s, so `DDD.Domain.Model.Validation.AspNetCore` turns them into the same `400` problem details as validation errors.
+Use `AggregateRoot<TId, TSelf, TValidator, TRulesEnforcer>` (and the matching `Entity`) when the object also has invariants of its own — it exposes `Validator` and `RulesEnforcer` side by side. Rule errors are `RuleError`s from `Utils.Rules`. `DDD.Domain.Model.Validation.AspNetCore` keys them by field exactly like validation errors, but answers `409 Conflict` when every error is a `RuleError` — the request was valid, the current state refused it.
 
 The rule-only `AggregateRoot<TId, TSelf, TRulesEnforcer>` and `Entity<TId, TSelf, TRulesEnforcer>` have the same number of type parameters as the validator variants in `DDD.Domain.Model`, so a file importing both namespaces must qualify the base class (`DDD.Domain.Model.Rules.AggregateRoot<...>`).
 
@@ -395,6 +395,7 @@ ValidationError validationError = new(
 Rules worth knowing:
 
 - Aggregate errors are flattened before conversion, **including nested aggregates** — validation errors keep their field names in the `errors` dictionary and every error keeps its metadata, no matter how deeply it is nested.
+- Errors that are all `RuleError`s yield `409 Conflict`; a lone `NotFoundError` yields `404`; anything else, including rule errors mixed with validation errors, yields `400`. Field keys come from any `IFieldError`, so validation and rule errors share the `errors` dictionary.
 - When several errors claim the same metadata key, the values are collected into an **array**, in the order the errors appear.
 - `traceId` always comes from the current `Activity`/`HttpContext`; metadata with that name cannot overwrite it.
 - `AggregateError` is a container rather than a failure cause of its own and carries no metadata — the data lives on the aggregated errors.

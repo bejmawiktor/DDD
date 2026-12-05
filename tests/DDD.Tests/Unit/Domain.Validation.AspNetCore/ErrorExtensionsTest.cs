@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Utils.Functional;
+using Utils.Rules;
 using Utils.Validation;
 using ErrorCase = (
     string? Path,
@@ -32,6 +33,8 @@ public class ErrorExtensionsTest
         ValidationError withField2ValidationError = new("fieldName", "my validation error 2");
         ValidationError secondFieldValidationError = new("fieldName2", "my validation error 2");
         ValidationError secondField2ValidationError = new("fieldName2", "my validation error 3");
+        RuleError withFieldRuleError = new("status", "my rule error");
+        RuleError secondFieldRuleError = new("owner", "my rule error 2");
         Error argumentError = new("my argument error");
         Error simpleError = new("simple error");
         NotFoundError notFoundError = new("not found error");
@@ -114,6 +117,69 @@ public class ErrorExtensionsTest
                 }
             ),
             "Field name validation error"
+        );
+        yield return TestCase.Of<ErrorWithReasonsCase>(
+            (
+                "/test",
+                new AggregateError<IError>(withFieldRuleError),
+                new ValidationProblemDetails(
+                    new Dictionary<string, string[]>()
+                    {
+                        { withFieldRuleError.FieldName!, [withFieldRuleError.Message] },
+                    }
+                )
+                {
+                    Detail = withFieldRuleError.Message,
+                    Instance = "/test",
+                    Status = (int)HttpStatusCode.Conflict,
+                }
+            ),
+            "Single rule error"
+        );
+        yield return TestCase.Of<ErrorWithReasonsCase>(
+            (
+                "/test",
+                new AggregateError<IError>(
+                    "refused",
+                    withFieldRuleError,
+                    new AggregateError<IError>("nested", secondFieldRuleError)
+                ),
+                new ValidationProblemDetails(
+                    new Dictionary<string, string[]>()
+                    {
+                        { withFieldRuleError.FieldName!, [withFieldRuleError.Message] },
+                        { secondFieldRuleError.FieldName!, [secondFieldRuleError.Message] },
+                    }
+                )
+                {
+                    Detail = "refused",
+                    Instance = "/test",
+                    Status = (int)HttpStatusCode.Conflict,
+                }
+            ),
+            "Only rule errors, some nested"
+        );
+        yield return TestCase.Of<ErrorWithReasonsCase>(
+            (
+                "/test",
+                new AggregateError<IError>("mixed", withFieldRuleError, secondFieldValidationError),
+                new ValidationProblemDetails(
+                    new Dictionary<string, string[]>()
+                    {
+                        { withFieldRuleError.FieldName!, [withFieldRuleError.Message] },
+                        {
+                            secondFieldValidationError.FieldName!,
+                            [secondFieldValidationError.Message]
+                        },
+                    }
+                )
+                {
+                    Detail = "mixed",
+                    Instance = "/test",
+                    Status = (int)HttpStatusCode.BadRequest,
+                }
+            ),
+            "Rule error mixed with validation error"
         );
         yield return TestCase.Of<ErrorWithReasonsCase>(
             (
@@ -583,6 +649,19 @@ public class ErrorExtensionsTest
 
     public static IEnumerable<Func<TestDataRow<ErrorCase>>> CreateErrorTestData()
     {
+        yield return TestCase.Of<ErrorCase>(
+            (
+                "/test",
+                new RuleError("status", "my rule error"),
+                new ProblemDetails()
+                {
+                    Detail = "my rule error",
+                    Instance = "/test",
+                    Status = (int)HttpStatusCode.Conflict,
+                }
+            ),
+            "Single rule error"
+        );
         yield return TestCase.Of<ErrorCase>(
             (
                 "/test",
