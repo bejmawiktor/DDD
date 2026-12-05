@@ -1,4 +1,5 @@
 using DDD.Domain.Model.Validation;
+using Utils.Functional;
 using Utils.Validation;
 
 namespace DDD.Tests.Unit.Domain.Rules.TestDoubles;
@@ -34,6 +35,14 @@ internal class AggregateRootFieldsValidatorFake
                         ? AggregateRootFieldsValidatorFake.LessThanZeroIntFieldError
                         : null
             );
+    }
+
+    public ValidationResult<IError> Validate(string textField, int intField)
+    {
+        this.TextField = textField;
+        this.IntField = intField;
+
+        return this.Validate();
     }
 
     protected override void UpdateSource(RuleEnforcedAggregateRootFake validationTarget)

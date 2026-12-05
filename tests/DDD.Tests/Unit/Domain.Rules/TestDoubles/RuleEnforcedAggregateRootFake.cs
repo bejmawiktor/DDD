@@ -6,8 +6,12 @@ using Utils.Validation;
 namespace DDD.Tests.Unit.Domain.Rules.TestDoubles;
 
 internal class RuleEnforcedAggregateRootFake
-    : AggregateRoot<int, RuleEnforcedAggregateRootFake, AggregateRootRuleEnforcerFake>,
-        IValidationTarget<RuleEnforcedAggregateRootFake, AggregateRootFieldsValidatorFake>
+    : AggregateRoot<
+        int,
+        RuleEnforcedAggregateRootFake,
+        AggregateRootFieldsValidatorFake,
+        AggregateRootRulesEnforcerFake
+    >
 {
     private string textField;
 
@@ -16,7 +20,11 @@ internal class RuleEnforcedAggregateRootFake
         get => this.textField;
         set
         {
-            this.RuleEnforcer.Ensure(new TextFieldUpdateContextFake(value));
+            this.Validator.Ensure(
+                nameof(RuleEnforcedAggregateRootFake.TextField),
+                source => source.TextField = value
+            );
+            this.RulesEnforcer.Ensure(new TextFieldUpdateContextFake(value));
 
             this.textField = value;
         }
@@ -27,12 +35,12 @@ internal class RuleEnforcedAggregateRootFake
     public RuleEnforcedAggregateRootFake(int id, string textField, int intField)
         : base(id)
     {
-        this.RuleEnforcer.Ensure(new CreationContextFake(textField, intField));
+        this.Validator.Validate(textField, intField).ThrowIfFailed();
 
         this.textField = textField;
         this.IntField = intField;
     }
 
-    internal ValidationResult<IError> CheckTextFieldUpdate(string textField) =>
-        this.RuleEnforcer.Check(new TextFieldUpdateContextFake(textField));
+    internal RuleResult<IError> CheckTextFieldUpdate(string textField) =>
+        this.RulesEnforcer.Check(new TextFieldUpdateContextFake(textField));
 }

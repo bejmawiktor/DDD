@@ -27,7 +27,7 @@ internal class EntityTest
         {
             _ = await Assert
                 .That(exception?.InnerExceptions.Single().Message)
-                .IsEqualTo(EntityRuleEnforcerFake.ExceededLimitError.Message);
+                .IsEqualTo(EntityRulesEnforcerFake.ExceededLimitError.Message);
             _ = await Assert.That(entity.Amount).IsEqualTo(90);
         }
     }
@@ -47,8 +47,20 @@ internal class EntityTest
         {
             _ = await Assert
                 .That(exception?.InnerExceptions.Single().Message)
-                .IsEqualTo(EntityRuleEnforcerFake.ExceededLimitError.Message);
+                .IsEqualTo(EntityRulesEnforcerFake.ExceededLimitError.Message);
             _ = await Assert.That(entity.Amount).IsEqualTo(60);
         }
+    }
+
+    [Test]
+    public async Task TestConstructing_WhenNegativeAmountGiven_ThenAggregateExceptionIsThrown()
+    {
+        AggregateException? exception = Assert.Throws<AggregateException>(() =>
+            new RuleEnforcedEntityFake(1, -1)
+        );
+
+        _ = await Assert
+            .That(exception?.InnerExceptions.Single().Message)
+            .IsEqualTo(EntityFieldsValidatorFake.NegativeAmountError.Message);
     }
 }

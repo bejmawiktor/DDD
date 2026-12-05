@@ -1,5 +1,6 @@
 using DDD.Tests.Unit.Domain.Rules.TestDoubles;
 using Utils.Functional;
+using Utils.Rules;
 using Utils.Validation;
 
 namespace DDD.Tests.Unit.Domain.Rules;
@@ -75,7 +76,7 @@ internal class AggregateRootTest
         {
             _ = await Assert
                 .That(exception?.InnerExceptions.Single().Message)
-                .IsEqualTo(AggregateRootRuleEnforcerFake.FrozenTextFieldError.Message);
+                .IsEqualTo(AggregateRootRulesEnforcerFake.FrozenTextFieldError.Message);
             _ = await Assert.That(aggregateRoot.TextField).IsEqualTo("example text");
         }
     }
@@ -85,14 +86,14 @@ internal class AggregateRootTest
     {
         RuleEnforcedAggregateRootFake aggregateRoot = new(1, "example text", 10);
 
-        ValidationResult<IError> result = aggregateRoot.CheckTextFieldUpdate("second text");
+        RuleResult<IError> result = aggregateRoot.CheckTextFieldUpdate("second text");
 
         using (Assert.Multiple())
         {
             _ = await Assert.That(result.IsFailure).IsTrue();
             _ = await Assert
                 .That(result.Error?.Errors.Single())
-                .IsEqualTo(AggregateRootRuleEnforcerFake.FrozenTextFieldError);
+                .IsEqualTo(AggregateRootRulesEnforcerFake.FrozenTextFieldError);
         }
     }
 
@@ -101,12 +102,26 @@ internal class AggregateRootTest
     {
         RuleEnforcedAggregateRootFake aggregateRoot = new(1, "example text", 5);
 
-        ValidationResult<IError> result = aggregateRoot.CheckTextFieldUpdate("second text");
+        RuleResult<IError> result = aggregateRoot.CheckTextFieldUpdate("second text");
 
         using (Assert.Multiple())
         {
             _ = await Assert.That(result.IsSuccess).IsTrue();
             _ = await Assert.That(aggregateRoot.TextField).IsEqualTo("example text");
         }
+    }
+
+    [Test]
+    public async Task TestCheck_WhenCreatedForAggregateRoot_ThenRuleSeesItsState()
+    {
+        RuleEnforcedAggregateRootFake aggregateRoot = new(1, "text", 10);
+
+        RuleResult<IError> result = new AggregateRootRulesEnforcerFake(aggregateRoot).Check(
+            new TextFieldUpdateContextFake("other")
+        );
+
+        _ = await Assert
+            .That(result.Error?.Errors.Single())
+            .IsEqualTo(AggregateRootRulesEnforcerFake.FrozenTextFieldError);
     }
 }
